@@ -2,7 +2,7 @@
 // 原理：頻道列表與播放資訊向主伺服器 API 取得，
 // 播放時把 m3u8 直連 + fftoken/playtoken 標頭交給播放器，
 // 不再需要 PHP/JS 伺服器轉發 TS 分段。
-const MAIN_SERVER = "http://skycn.dpdns.org/api.php";
+const MAIN_SERVER = "https://skycn.dpdns.org/api.php";
 const API_KEY = "123";
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
 
@@ -10,8 +10,14 @@ let channelsCache = null;
 let cacheTime = 0;
 
 async function httpGet(url) {
-  const res = await req(url, { headers: { "User-Agent": UA } });
-  return res && res.content ? res.content : "";
+  try {
+    const res = await req(url, { headers: { "User-Agent": UA } });
+    if (!res) return "";
+    if (typeof res === "string") return res;
+    return res.content || res.body || res.data || "";
+  } catch (e) {
+    return "";
+  }
 }
 
 async function getChannels() {

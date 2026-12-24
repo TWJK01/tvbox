@@ -2,7 +2,7 @@ import { Crypto } from 'assets://js/lib/cat.js'
 
 let api = 'http://www.viaov.top/api/wbtj5hmx'
 let crapi = 'http://lc.aacalive.com:26789/list/ghjnvq5o/cr.json'
-let device_id = "02:fc:20:23:38:4cd0:22:be:df:9a:74"
+let device_id = "00:fa:20:22:0d:f9d0:22:be:bd:3e:b3"
 let hardware = 'overlord-Amlogic-4-3.93 GB-117 GB-nw'
 let version = 'DreamTV 20240211'
 let from = '2011'

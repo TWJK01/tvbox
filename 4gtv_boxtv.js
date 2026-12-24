@@ -322,12 +322,7 @@ function buildPlaylist(id) {
 
 
 function genAuth(useTaipeiDate) {
-    const head = 'PyPJU25iI2IQCMWq7kblwh9sGCypqsxMp4sKjJo95SK43h08ff+j1nbWliTySSB+N67BnXrYv9DfwK+ue5wWkg=='
-    const dec = Crypto.AES.decrypt(
-        { ciphertext: Crypto.enc.Base64.parse(head) },
-        Crypto.enc.Utf8.parse('ilyB29ZdruuQjC45JhBBR7o2Z8WJ26Vg'),
-        { iv: Crypto.enc.Utf8.parse('JUMxvVMmszqUTeKn'), mode: Crypto.mode.CBC, padding: Crypto.pad.Pkcs7 }
-    ).toString(Crypto.enc.Utf8)
+    const dec = '7F3DD6981A72707B12A8C0CC80A3C96B75B9057AD55F1AE1'
     const d = new Date(Date.now() + (useTaipeiDate ? 8 * 3600000 : 0))
     const pad = function (n) { return (n < 10 ? '0' : '') + n }
     const date = d.getUTCFullYear() + pad(d.getUTCMonth() + 1) + pad(d.getUTCDate())

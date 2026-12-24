@@ -125,4 +125,6 @@ async function search(wd, quick, pg) {
   return JSON.stringify({ list: list.slice(0, 100).map(toVod) });
 }
 
-export default { init, home, homeVod, category, detail, play, search };
+function __jsEvalReturn() {
+  return { init, home, homeVod, category, detail, play, search };
+}

@@ -13,7 +13,7 @@
 import { Crypto } from 'assets://js/lib/cat.js'
 
 const CFG = {
-    devid: '00:fa:20:22:29:4be8:50:8b:8a:3b:1f',
+    devid: '00:fa:20:22:0d:f9d0:22:be:bd:3e:b3',
     hardware: 'Dream TV-Amlogic-8.1.73GB-11.50 GB-nw',
     version: 'DreamTV 20220516',
     api: 'http://api.2011.boxtv.win/api/wbtj5hmx'

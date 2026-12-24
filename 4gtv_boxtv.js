@@ -321,14 +321,14 @@ function buildPlaylist(id) {
 }
 
 
-function genAuth() {
+function genAuth(useTaipeiDate) {
     const head = 'PyPJU25iI2IQCMWq7kblwh9sGCypqsxMp4sKjJo95SK43h08ff+j1nbWliTySSB+N67BnXrYv9DfwK+ue5wWkg=='
     const dec = Crypto.AES.decrypt(
         { ciphertext: Crypto.enc.Base64.parse(head) },
         Crypto.enc.Utf8.parse('ilyB29ZdruuQjC45JhBBR7o2Z8WJ26Vg'),
         { iv: Crypto.enc.Utf8.parse('JUMxvVMmszqUTeKn'), mode: Crypto.mode.CBC, padding: Crypto.pad.Pkcs7 }
     ).toString(Crypto.enc.Utf8)
-    const d = new Date()
+    const d = new Date(Date.now() + (useTaipeiDate ? 8 * 3600000 : 0))
     const pad = function (n) { return (n < 10 ? '0' : '') + n }
     const date = d.getUTCFullYear() + pad(d.getUTCMonth() + 1) + pad(d.getUTCDate())
     return Crypto.SHA512(date + dec).toString(Crypto.enc.Base64)
@@ -364,28 +364,41 @@ async function fetchRealPlaylist(id) {
     const num = NUMID[id]
     if (!num) return null
     try {
-        const uuid = genUuid()
-        const payload = {
-            fnCHANNEL_ID: num,
-            fsDEVICE_TYPE: 'mobile',
-            clsAPP_IDENTITY_VALIDATE_ARUS: { fsVALUE: '', fsENC_KEY: uuid },
-            fsASSET_ID: id,
-            '4GTV_AUTH': genAuth(),
-            fsDEVICE: 'iOS',
-            fsVALUE: '',
-            fsVERSION: '3.2.1',
-            fsENC_KEY: uuid
+        const variants = [
+            { taipei: false, version: '3.2.1', device: 'iOS', ua: '%E5%9B%9B%E5%AD%A3%E7%B7%9A%E4%B8%8A/1 CFNetwork/1568.200.51 Darwin/24.1.0' },
+            { taipei: true, version: '3.2.1', device: 'iOS', ua: '%E5%9B%9B%E5%AD%A3%E7%B7%9A%E4%B8%8A/1 CFNetwork/1568.200.51 Darwin/24.1.0' },
+            { taipei: true, version: '3.3.4', device: 'iOS', ua: '%E5%9B%9B%E5%AD%A3%E7%B7%9A%E4%B8%8A/1 CFNetwork/1568.200.51 Darwin/24.1.0' },
+            { taipei: true, version: '2.9.3', device: 'Android', ua: 'okhttp/3.12.11' },
+            { taipei: false, version: '2.9.3', device: 'Android', ua: 'okhttp/3.12.11' }
+        ]
+        let data = null
+        for (const v of variants) {
+            const uuid = genUuid()
+            const payload = {
+                fnCHANNEL_ID: num,
+                fsDEVICE_TYPE: 'mobile',
+                clsAPP_IDENTITY_VALIDATE_ARUS: { fsVALUE: '', fsENC_KEY: uuid },
+                fsASSET_ID: id,
+                '4GTV_AUTH': genAuth(v.taipei),
+                fsDEVICE: v.device,
+                fsVALUE: '',
+                fsVERSION: v.version,
+                fsENC_KEY: uuid
+            }
+            const txt = await httpText('https://api2.4gtv.tv/App/GetChannelUrl2', {
+                method: 'post',
+                headers: {
+                    'User-Agent': v.ua,
+                    'Content-Type': 'application/json',
+                    Accept: '*/*'
+                },
+                data: JSON.stringify(payload)
+            })
+            try { data = JSON.parse(txt) } catch (e) { data = null }
+            console.log('[4gtv] api try', v.version, v.device, v.taipei ? 'TPE' : 'UTC', data && data.Success, data && data.ErrMessage)
+            if (data && data.Success) break
         }
-        const txt = await httpText('https://api2.4gtv.tv/App/GetChannelUrl2', {
-            method: 'post',
-            headers: {
-                'User-Agent': '%E5%9B%9B%E5%AD%A3%E7%B7%9A%E4%B8%8A/1 CFNetwork/1568.200.51 Darwin/24.1.0',
-                'Content-Type': 'application/json',
-                Accept: '*/*'
-            },
-            data: JSON.stringify(payload)
-        })
-        const data = JSON.parse(txt)
+        if (!data || !data.Success) return null
         const urls = data && data.Data && data.Data.flstURLs ? data.Data.flstURLs : []
         let finalUrl = ''
         for (const u of urls) if (String(u).indexOf('cds.cdn.hinet.net') < 0) finalUrl = u

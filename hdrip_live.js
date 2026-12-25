@@ -1,14 +1,12 @@
 // hd.rip 影視殼直播爬蟲 v6 (type 3 live, 2026-12-25)
-// v6:請求 header 改標準大小寫(User-Agent/Referer/Cookie,小寫殼可能不送→cf_clearance 沒帶上被擋);
-//     getCookie 試多種網址形式;cf_challenge 先重讀 WebView cookie 重試一次才開驗證頁;
-//     放寬 play 限流;config 失敗不每台重抓
 // - hd.rip 全站(API/m3u8/.ts)受 Cloudflare 人機驗證保護:須帶 cf_clearance + 同UA + 同IP
 // - 自動驗證:讀殼 in-app WebView 的 CookieManager(getCookie)取 cf_clearance/hdrip_s;
 //   沒有就 openWeb('https://hd.rip/') 開驗證頁(約15~30秒自動通過→按返回),UA 用 getUserAgent()
-// - ext 可覆蓋: ua / list / ttl / refresh / base / cf / ck / bases
-// - 播放:proxy() 代抓 m3u8,並把 .ts/金鑰改寫成本地代理 URL(req buffer:2 base64 取二進位)
-// - 冷啟動:空清單先查 stream-state.php;dead/unsupported 換線路;starting 回合法空清單重載
-// - 頻道:優先 /api/config.php 即時清單,失敗用內建419台;12組分類
+// - v6 修復(BOXTV 播放失敗):
+//   1) 無 js2Proxy 的殼,分段改走 proxy://hdrip/s/<id>/<url> 仍由 JS 代理(不再裸連 .ts 被 403)
+//   2) ext.diag=1(預設開)在列表加 🔧診斷 群組,免 log 顯示 殼能力/cookie/驗證狀態
+//   3) stream_denied 時 askVerify(true) 重開驗證頁自癒;config 失敗重試節流 60s
+// - ext 可覆蓋: ua / list / ttl / refresh / base / cf / ck / bases / diag
 // 本檔必須 < 32768 bytes;live.json {"name":"hd.rip(js)","type":3,"api":"./js/hdrip_live.js","ext":{}}
 const CFG = {
     base: 'https://hd.rip',
@@ -18,7 +16,8 @@ const CFG = {
     refresh: 1800,
     cf: '',
     ck: '',
-    bases: []
+    bases: [],
+    diag: 1
 }
 
 let siteKey = ''
@@ -55,12 +54,8 @@ function isChl(code, txt) {
 function webCk() {
     try {
         if (typeof getCookie === 'function') {
-            const host = CFG.base.replace(/^https?:\/\//, '').replace(/\/$/, '')
-            const forms = [CFG.base + '/', CFG.base, 'https://' + host + '/', host]
-            for (let i = 0; i < forms.length; i++) {
-                const c = String(getCookie(forms[i]) || '')
-                if (c.indexOf('cf_clearance=') >= 0) return c
-            }
+            const c = String(getCookie(CFG.base + '/') || '')
+            if (c.indexOf('cf_clearance=') >= 0) return c
         }
     } catch (e) {}
     return ''
@@ -113,8 +108,8 @@ async function ensureCookie(force) {
 
 // 單次請求:bin=true 取二進位(buffer:2 → base64)
 async function g1(url, acc, bin) {
-    const h = { 'User-Agent': uaNow(), Referer: CFG.base + '/', Accept: acc || '*/*' }
-    if (cookie) h.Cookie = cookie
+    const h = { 'user-agent': uaNow(), referer: CFG.base + '/', accept: acc || '*/*' }
+    if (cookie) h.cookie = cookie
     let res = null
     try { res = await req(url, bin ? { headers: h, buffer: 2 } : { headers: h }) } catch (e) { res = null }
     const code = res && res.code
@@ -137,7 +132,7 @@ async function httpGet(url, headers) {
     }
 }
 
-const PG = { last: 0, stamps: [], coolUntil: 0, MIN_GAP: 800, WIN_MS: 600000, MAX_IN_WIN: 60 }
+const PG = { last: 0, stamps: [], coolUntil: 0, MIN_GAP: 2500, WIN_MS: 600000, MAX_IN_WIN: 24 }
 
 function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms) }) }
 
@@ -216,20 +211,11 @@ async function fetchStreamUrl(lid) {
     const c = urlCache[key]
     if (c && Date.now() < c.exp) return c
     if (!cookie) await ensureCookie()
-    let j = null
-    try {
-        j = await apiPlay(lid)
-    } catch (e) {
-        if (String(e && e.message || e).indexOf('cf_challenge') !== 0) throw e
-        cookie = ''
-        cookieAt = 0
-        await ensureCookie(true)
-        if (!cookie) throw e
-        j = await apiPlay(lid)
-    }
+    let j = await apiPlay(lid)
     const err = j && j.error ? String(j.error) : ''
     if (err === 'stream_denied' || err === 'no_session' || err === 'session_expired') {
         await ensureCookie(true)
+        if (!webCk() && !CFG.cf && !CFG.ck) askVerify(true)
         j = await apiPlay(lid)
     } else if (err === 'not found' || err === 'not_found') {
         throw new Error('not_found')
@@ -254,9 +240,12 @@ function absUrl(base, uri) {
 }
 
 // 分段/金鑰改寫成本地代理 URL(殼單次 URL decode 後由 proxy() 再 decodeURIComponent)
+// v6:無 js2Proxy 的殼(如 BOXTV)改走 proxy:// 形式,仍由 proxy() 代抓,避免播放器裸連 .ts 被 403
 function segUrl(u, lid) {
-    if (!pBase || !/^https?:/i.test(u)) return u
-    return pBase + 's/' + lid + '/' + encodeURIComponent(encodeURIComponent(u))
+    if (!/^https?:/i.test(u)) return u
+    const body = 's/' + lid + '/' + encodeURIComponent(encodeURIComponent(u))
+    if (pBase) return pBase + body
+    return 'proxy://hdrip/' + body
 }
 
 function rewritePlaylist(body, baseUrl, lid) {
@@ -370,7 +359,8 @@ function fromConf(j) {
 }
 
 async function ensureChList() {
-    if (chList && Date.now() - chListAt < (confOk ? CFG.refresh * 1000 : 120000)) return
+    // confOk=false 且已取得 cookie 時不節流:驗證通過回來要立即刷新成官網清單
+    if (chList && Date.now() - chListAt < CFG.refresh * 1000 && (confOk || !cookie)) return
     let j = null
     try { j = await fetchConfig() } catch (e) { console.log('[hdrip] config:', String(e && e.message || e)) }
     if (j) {
@@ -424,7 +414,7 @@ async function init(cfg) {
         cookieAt = 0
         shellUa = ''
         pBase = null
-        console.log('[hdrip] init v6 base=', CFG.base)
+        console.log('[hdrip] init v5 base=', CFG.base)
     } catch (e) {
         console.log('[hdrip] init error:', String(e && e.message || e))
     }
@@ -479,6 +469,16 @@ async function live() {
         for (const l of byGroup[g]) lines.push(l)
     }
     console.log('[hdrip] live ok, channels =', chList.length, 'cf =', cookie ? 'ok' : 'need-verify')
+    if (CFG.diag) {
+        const cap = (typeof getCookie === 'function' ? 'ck✓' : 'ck✗') + (typeof getUserAgent === 'function' ? ' ua✓' : ' ua✗') +
+            (typeof openWeb === 'function' ? ' web✓' : ' web✗') + (typeof js2Proxy === 'function' ? ' js2✓' : ' js2✗')
+        const ua = String(uaNow())
+        lines.push('🔧診斷,#genre#')
+        lines.push('🔧cf=' + (cookie ? 'ok' : '需驗證') + ' ' + cap + ' 表=' + (confOk ? '官網' + chList.length + '台' : '內建419') +
+            ' seg=' + (pBase ? 'js2' : 'proxy://') + ',' + mkUrl(775))
+        lines.push('🔧ua=' + ua.slice(0, 60) + (ua.length > 60 ? '…' : '') + ',' + mkUrl(775))
+        lines.push('🔧測試播放:鳳凰中文(775) 點我,' + mkUrl(775))
+    }
     return lines.join('\n')
 }
 
@@ -514,7 +514,9 @@ async function proxy(segments, headers) {
     if (segs[1] === 's') {
         if (!segs[2]) return JSON.stringify({ code: 400, content: 'bad seg' })
         let u = segs.slice(3).join('/')
-        try { u = decodeURIComponent(u) } catch (e) {}
+        for (let k = 0; k < 2 && !/^https?:\/\//i.test(u); k++) {
+            try { u = decodeURIComponent(u) } catch (e) { break }
+        }
         if (!/^https?:\/\//i.test(u)) return JSON.stringify({ code: 400, content: 'bad seg url' })
         return await proxySeg(u)
     }

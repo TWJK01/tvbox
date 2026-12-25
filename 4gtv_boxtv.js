@@ -369,20 +369,22 @@ async function fetchRealPlaylist(id) {
         let data = null
         for (const v of variants) {
             const uuid = genUuid()
+            // 4GTV_AUTH/fsDEVICE/fsVALUE/fsVERSION/fsENC_KEY 是 header 不是 body 欄位
+            // (放 body 會回 header-error,2026-12-25 抓包對照 chiang1102/a py/4gtv.py 確認)
             const payload = {
                 fnCHANNEL_ID: num,
                 fsDEVICE_TYPE: 'mobile',
                 clsAPP_IDENTITY_VALIDATE_ARUS: { fsVALUE: '', fsENC_KEY: uuid },
-                fsASSET_ID: id,
-                '4GTV_AUTH': genAuth(v.taipei),
-                fsDEVICE: v.device,
-                fsVALUE: '',
-                fsVERSION: v.version,
-                fsENC_KEY: uuid
+                fsASSET_ID: id
             }
             const txt = await httpText('https://api2.4gtv.tv/App/GetChannelUrl2', {
                 method: 'post',
                 headers: {
+                    '4GTV_AUTH': genAuth(v.taipei),
+                    fsDEVICE: v.device,
+                    fsVALUE: '',
+                    fsVERSION: v.version,
+                    fsENC_KEY: uuid,
                     'User-Agent': v.ua,
                     'Content-Type': 'application/json',
                     Accept: '*/*'

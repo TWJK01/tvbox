@@ -1,4 +1,7 @@
-// hd.rip 影視殼直播爬蟲 v5 (type 3 live, 2026-12-23)
+// hd.rip 影視殼直播爬蟲 v6 (type 3 live, 2026-12-25)
+// v6:請求 header 改標準大小寫(User-Agent/Referer/Cookie,小寫殼可能不送→cf_clearance 沒帶上被擋);
+//     getCookie 試多種網址形式;cf_challenge 先重讀 WebView cookie 重試一次才開驗證頁;
+//     放寬 play 限流;config 失敗不每台重抓
 // - hd.rip 全站(API/m3u8/.ts)受 Cloudflare 人機驗證保護:須帶 cf_clearance + 同UA + 同IP
 // - 自動驗證:讀殼 in-app WebView 的 CookieManager(getCookie)取 cf_clearance/hdrip_s;
 //   沒有就 openWeb('https://hd.rip/') 開驗證頁(約15~30秒自動通過→按返回),UA 用 getUserAgent()
@@ -52,8 +55,12 @@ function isChl(code, txt) {
 function webCk() {
     try {
         if (typeof getCookie === 'function') {
-            const c = String(getCookie(CFG.base + '/') || '')
-            if (c.indexOf('cf_clearance=') >= 0) return c
+            const host = CFG.base.replace(/^https?:\/\//, '').replace(/\/$/, '')
+            const forms = [CFG.base + '/', CFG.base, 'https://' + host + '/', host]
+            for (let i = 0; i < forms.length; i++) {
+                const c = String(getCookie(forms[i]) || '')
+                if (c.indexOf('cf_clearance=') >= 0) return c
+            }
         }
     } catch (e) {}
     return ''
@@ -106,8 +113,8 @@ async function ensureCookie(force) {
 
 // 單次請求:bin=true 取二進位(buffer:2 → base64)
 async function g1(url, acc, bin) {
-    const h = { 'user-agent': uaNow(), referer: CFG.base + '/', accept: acc || '*/*' }
-    if (cookie) h.cookie = cookie
+    const h = { 'User-Agent': uaNow(), Referer: CFG.base + '/', Accept: acc || '*/*' }
+    if (cookie) h.Cookie = cookie
     let res = null
     try { res = await req(url, bin ? { headers: h, buffer: 2 } : { headers: h }) } catch (e) { res = null }
     const code = res && res.code
@@ -130,7 +137,7 @@ async function httpGet(url, headers) {
     }
 }
 
-const PG = { last: 0, stamps: [], coolUntil: 0, MIN_GAP: 2500, WIN_MS: 600000, MAX_IN_WIN: 24 }
+const PG = { last: 0, stamps: [], coolUntil: 0, MIN_GAP: 800, WIN_MS: 600000, MAX_IN_WIN: 60 }
 
 function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms) }) }
 
@@ -209,7 +216,17 @@ async function fetchStreamUrl(lid) {
     const c = urlCache[key]
     if (c && Date.now() < c.exp) return c
     if (!cookie) await ensureCookie()
-    let j = await apiPlay(lid)
+    let j = null
+    try {
+        j = await apiPlay(lid)
+    } catch (e) {
+        if (String(e && e.message || e).indexOf('cf_challenge') !== 0) throw e
+        cookie = ''
+        cookieAt = 0
+        await ensureCookie(true)
+        if (!cookie) throw e
+        j = await apiPlay(lid)
+    }
     const err = j && j.error ? String(j.error) : ''
     if (err === 'stream_denied' || err === 'no_session' || err === 'session_expired') {
         await ensureCookie(true)
@@ -353,7 +370,7 @@ function fromConf(j) {
 }
 
 async function ensureChList() {
-    if (chList && Date.now() - chListAt < CFG.refresh * 1000 && (confOk || !cookie)) return
+    if (chList && Date.now() - chListAt < (confOk ? CFG.refresh * 1000 : 120000)) return
     let j = null
     try { j = await fetchConfig() } catch (e) { console.log('[hdrip] config:', String(e && e.message || e)) }
     if (j) {
@@ -407,7 +424,7 @@ async function init(cfg) {
         cookieAt = 0
         shellUa = ''
         pBase = null
-        console.log('[hdrip] init v5 base=', CFG.base)
+        console.log('[hdrip] init v6 base=', CFG.base)
     } catch (e) {
         console.log('[hdrip] init error:', String(e && e.message || e))
     }

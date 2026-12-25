@@ -553,7 +553,7 @@ async function proxy(segments, headers) {
             cookie = ''
             cookieAt = 0
             const opened = askVerify(true)
-            return JSON.stringify({ code: 403, content: cfMsg(opened) })
+            return JSON.stringify({ code: 403, content: cfMsg(opened) }) 
         }
         if (msg.indexOf('rate_limited:') === 0) return JSON.stringify({ code: 429, content: 'too fast, retry after ' + msg.split(':')[1] + 's' })
         if (msg.indexOf('upstream_busy:') === 0) return JSON.stringify({ code: 503, content: 'upstream busy, retry after ' + msg.split(':')[1] + 's' })

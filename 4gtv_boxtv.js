@@ -113,11 +113,26 @@ async function fetchStreamUrl(assetId) {
         const m = txt.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i)
         deviceId = m ? m[0] : genUuid()
     }
-    const url = 'https://cdi.ofiii.com/ofiii_cdi/video/urls?device_type=pc&device_id=' + deviceId +
-        '&media_type=channel&asset_id=' + encodeURIComponent(assetId)
-    const txt = await httpText(url)
-    console.log('[ofiii] urls resp', assetId, txt.slice(0, 200))
-    try { return findM3u8(JSON.parse(txt)) } catch (e) { return '' }
+    // 官方請求帶 X-Forwarded-For: 自己的 IP(/api/ip),沒帶 CDN 會回 451 ILLEGAL
+    let clientIp = ''
+    try {
+        const ipTxt = await httpText('https://www.ofiii.com/api/ip')
+        const im = ipTxt.match(/\d+\.\d+\.\d+\.\d+/)
+        if (im) clientIp = im[0]
+    } catch (e) { /* 沒有就先不帶 */ }
+    const headers = Object.assign({}, HEADERS)
+    if (clientIp) headers['X-Forwarded-For'] = clientIp
+    for (const dt of ['pc', 'msite']) {
+        const url = 'https://cdi.ofiii.com/ofiii_cdi/video/urls?device_type=' + dt + '&device_id=' + deviceId +
+            '&media_type=channel&asset_id=' + encodeURIComponent(assetId)
+        const txt = await httpText(url, { headers })
+        console.log('[ofiii] urls resp', dt, assetId, txt.slice(0, 200))
+        try {
+            const found = findM3u8(JSON.parse(txt))
+            if (found) return found
+        } catch (e) { /* 試下一個 device_type */ }
+    }
+    return ''
 }
 
 function absUrl(base, uri) {
